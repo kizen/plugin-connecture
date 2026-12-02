@@ -1,10 +1,12 @@
 {
   "name": "Connecture",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "published": true,
   "api_name": "connecture",
   "description": "Connecture integration for Agent CRM.",
   "categories": ["insurance"],
+  "is_beta": false,
+  "support_type": "kizen_supported",
   "external_link": "https://www.connecture.com/agents/",
   "release_branches": ["main"],
   "release_environments": ["dev", "fmo"],
