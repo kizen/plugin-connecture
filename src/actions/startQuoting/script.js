@@ -373,9 +373,7 @@ async function processPharmacies(pharmaciesField, toolsServiceName, contactId, c
 
   const pharmacyData = await Promise.all(
     pharmacyIds.map((pharmacy) =>
-      this.getWithErrors(
-        this.getServiceUrl(toolsServiceName, `/quoting-api/Pharmacies/${pharmacy.name}?PharmacyIDType=2`),
-      ),
+      this.getWithErrors(this.getServiceUrl(toolsServiceName, `/Pharmacies/${pharmacy.name}?PharmacyIDType=2`)),
     ),
   );
 
@@ -415,7 +413,7 @@ async function processProviders(providersField, toolsServiceName, contactId, cli
   if (!npis) return [];
 
   const [connectureResponse, error] = await this.getWithErrors(
-    this.getServiceUrl(toolsServiceName, `/quoting-api/Providers/GetByNPIs?npis=${npis}`),
+    this.getServiceUrl(toolsServiceName, `/Providers/GetByNPIs?npis=${npis}`),
   );
 
   // The proxy rejects the call with a 400 when the ClientID header's secret is empty
@@ -508,7 +506,7 @@ async function getCountyCode(fields, toolsServiceName, clientId) {
 
   try {
     const countyResponse = await this.get(
-      this.getServiceUrl(toolsServiceName, `/quoting-api/Counties/${fields.zipcode.value}`),
+      this.getServiceUrl(toolsServiceName, `/Counties/${fields.zipcode.value}`),
       // { headers: { ClientID: clientId } },
     );
 
@@ -544,10 +542,9 @@ async function buildProfileData(fields, toolsServiceName, clientId) {
 async function createSession(pluginConfig, envConfig) {
   const searchSessionPayload = { BLUserName: pluginConfig.config.npn };
 
-  const [data, error] = await this.postWithErrors(
-    this.getServiceUrl(envConfig.plan_compare_service_name, "/quoting-api/session"),
-    [searchSessionPayload],
-  );
+  const [data, error] = await this.postWithErrors(this.getServiceUrl(envConfig.plan_compare_service_name, "/session"), [
+    searchSessionPayload,
+  ]);
 
   // Secrets can't be read from the browser, so a missing one only shows up as a proxy failure:
   // 400 for an unresolved {{secret.KEY}}, 503 when the token exchange is rejected.
@@ -589,7 +586,7 @@ async function searchMembers(fields, sessionId, envConfig) {
       const [data, error] = await this.getWithErrors(
         this.getServiceUrl(
           envConfig.plan_compare_service_name,
-          `/quoting-api/session/${sessionId}/MemberSearch/GetMemberEnrollments?hicn=${encodeURIComponent(fields.medicare_number.value)}`,
+          `/session/${sessionId}/MemberSearch/GetMemberEnrollments?hicn=${encodeURIComponent(fields.medicare_number.value)}`,
         ),
       );
 
@@ -807,9 +804,7 @@ async function launchConnecture(sessionData, profile, relatedData, envConfig, pl
     ...(drugs.length > 0 && { dosages: drugs }),
   };
 
-  await this.post(this.getServiceUrl(envConfig.plan_compare_service_name, "/quoting-api/session"), [
-    updateSessionPayload,
-  ]);
+  await this.post(this.getServiceUrl(envConfig.plan_compare_service_name, "/session"), [updateSessionPayload]);
 
   this.showToast("Successfully Created Connecture Session", {
     variant: "success",
