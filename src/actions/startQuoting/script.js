@@ -93,8 +93,8 @@ try {
   // Run session management, related records and the county lookup in parallel
   const [sessionData, { drugs, providers, pharmacies }, profile] = await Promise.all([
     handleSessionManagement.call(this, fields, contact, pluginConfig, envConfig, relatedSessionNames),
-    processRelatedRecords.call(this, fields, obj, envConfig.tools_service_name, contact.id, envConfig.client_id),
-    buildProfileData.call(this, fields, envConfig.tools_service_name, envConfig.client_id),
+    processRelatedRecords.call(this, obj, envConfig.tools_service_name, contact.id),
+    buildProfileData.call(this, fields, envConfig.tools_service_name),
   ]);
 
   // If user cancelled, exit gracefully
@@ -288,7 +288,7 @@ function getSpecialFields(objFields) {
   return specialFields;
 }
 
-async function processRelatedRecords(fields, obj, toolsServiceName, contactId, clientId) {
+async function processRelatedRecords(obj, toolsServiceName, contactId) {
   const specialFields = getSpecialFields(obj.fields);
   const results = { pharmacies: [], providers: [], drugs: [] };
 
@@ -296,15 +296,15 @@ async function processRelatedRecords(fields, obj, toolsServiceName, contactId, c
   const promises = [];
 
   if (specialFields.pharmaciesField) {
-    promises.push(processPharmacies.call(this, specialFields.pharmaciesField, toolsServiceName, contactId, clientId));
+    promises.push(processPharmacies.call(this, specialFields.pharmaciesField, toolsServiceName, contactId));
   }
 
   if (specialFields.providersField) {
-    promises.push(processProviders.call(this, specialFields.providersField, toolsServiceName, contactId, clientId));
+    promises.push(processProviders.call(this, specialFields.providersField, toolsServiceName, contactId));
   }
 
   if (specialFields.drugsField) {
-    promises.push(processDrugs.call(this, specialFields.drugsField, toolsServiceName, contactId));
+    promises.push(processDrugs.call(this, specialFields.drugsField, contactId));
   }
 
   const promiseResults = await Promise.allSettled(promises);
@@ -367,7 +367,7 @@ function buildContactRecordObject(fieldNameMapper, fields, staticValues = {}) {
   return { ...connectureFields, ...staticValues };
 }
 
-async function processPharmacies(pharmaciesField, toolsServiceName, contactId, clientId) {
+async function processPharmacies(pharmaciesField, toolsServiceName, contactId) {
   const pharmacyIds = await processForField.call(this, pharmaciesField, contactId);
   if (pharmacyIds.length === 0) return [];
 
@@ -385,7 +385,7 @@ async function processPharmacies(pharmaciesField, toolsServiceName, contactId, c
   return pharmacyData.filter(([data]) => data).map(([data]) => data);
 }
 
-async function processProviders(providersField, toolsServiceName, contactId, clientId) {
+async function processProviders(providersField, toolsServiceName, contactId) {
   const providerIds = await processForField.call(this, providersField, contactId);
   if (providerIds.length === 0) return [];
 
@@ -472,7 +472,7 @@ async function getDrugData(drugId) {
   return drugData;
 }
 
-async function processDrugs(drugsField, toolsServiceName, contactId) {
+async function processDrugs(drugsField, contactId) {
   const drugIds = await processForField.call(this, drugsField, contactId);
   if (drugIds.length === 0) return [];
 
@@ -501,14 +501,11 @@ async function processDrugs(drugsField, toolsServiceName, contactId) {
   }
 }
 
-async function getCountyCode(fields, toolsServiceName, clientId) {
+async function getCountyCode(fields, toolsServiceName) {
   if (!fields?.zipcode?.value || !fields?.county?.name) return null;
 
   try {
-    const countyResponse = await this.get(
-      this.getServiceUrl(toolsServiceName, `/Counties/${fields.zipcode.value}`),
-      // { headers: { ClientID: clientId } },
-    );
+    const countyResponse = await this.get(this.getServiceUrl(toolsServiceName, `/Counties/${fields.zipcode.value}`));
 
     if (!Array.isArray(countyResponse)) return null;
 
@@ -523,8 +520,8 @@ async function getCountyCode(fields, toolsServiceName, clientId) {
   }
 }
 
-async function buildProfileData(fields, toolsServiceName, clientId) {
-  const countyCode = await getCountyCode.call(this, fields, toolsServiceName, clientId);
+async function buildProfileData(fields, toolsServiceName) {
+  const countyCode = await getCountyCode.call(this, fields, toolsServiceName);
 
   const profileData = buildContactRecordObject(CONFIG.FIELD_MAPPINGS.CONTACT, fields);
 
