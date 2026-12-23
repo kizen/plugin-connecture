@@ -740,6 +740,7 @@ async function handleMemberSelection(memberMatches, relatedSessionNames, current
           "Possible matches were found in Connecture. Each one shows when it was created and how it matched this contact.",
         widthPercent: 100,
       },
+      { type: "spacer", height: 10, widthPercent: 100 },
       {
         type: "select",
         key: "selectedMember",
