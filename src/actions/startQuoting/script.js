@@ -898,12 +898,12 @@ async function launchConnecture(sessionData, profile, relatedData, envConfig, pl
     variant: "success",
   });
 
-  // Launch Connecture - via SAML when the environment has an sso_url, directly with the SSOValue otherwise
+  // Launch Connecture - via SAML when the environment has an sso_url, directly otherwise. The SSOValue
+  // has to be in the RelayState URL too, because the SAML sign-in doesn't carry it through to Connecture.
+  const memberUrl = `${envConfig.launch_url}?SSOValue=${encodeURIComponent(ssoValue)}`;
   const dest = envConfig.sso_url
-    ? `${envConfig.sso_url}?SSOValue=${encodeURIComponent(ssoValue)}&RelayState=${encodeURIComponent(
-        envConfig.launch_url,
-      )}`
-    : `${envConfig.launch_url}?SSOValue=${encodeURIComponent(ssoValue)}`;
+    ? `${envConfig.sso_url}?SSOValue=${encodeURIComponent(ssoValue)}&RelayState=${encodeURIComponent(memberUrl)}`
+    : memberUrl;
 
   this.openWindow(dest);
   this.setIndicator("none");
