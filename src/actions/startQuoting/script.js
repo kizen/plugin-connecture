@@ -736,15 +736,13 @@ async function handleMemberSelection(memberMatches, relatedSessionNames, current
       {
         type: "description",
         key: "description",
-        // dynamicPrompt has no spacer, so the blank paragraph adds the gap
         content:
-          "Possible matches were found in Connecture. Each one shows when it was created and how it matched this contact.\n\n&nbsp;",
+          "Possible matches were found in Connecture. Each one shows when it was created and how it matched this contact.",
         widthPercent: 100,
       },
       {
         type: "select",
         key: "selectedMember",
-        label: "Member",
         options,
         widthPercent: 100,
         // The host rejects an untouched default on a required select, so set one or the other
