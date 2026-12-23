@@ -93,8 +93,8 @@ try {
   // Run session management, related records and the county lookup in parallel
   const [sessionData, { drugs, providers, pharmacies }, profile] = await Promise.all([
     handleSessionManagement.call(this, fields, contact, pluginConfig, envConfig, relatedSessionNames),
-    processRelatedRecords.call(this, fields, obj, envConfig.tools_service_name, contact.id, envConfig.client_id),
-    buildProfileData.call(this, fields, envConfig.tools_service_name, envConfig.client_id),
+    processRelatedRecords.call(this, obj, envConfig.tools_service_name, contact.id),
+    buildProfileData.call(this, fields, envConfig.tools_service_name),
   ]);
 
   // If user cancelled, exit gracefully
@@ -288,7 +288,7 @@ function getSpecialFields(objFields) {
   return specialFields;
 }
 
-async function processRelatedRecords(fields, obj, toolsServiceName, contactId, clientId) {
+async function processRelatedRecords(obj, toolsServiceName, contactId) {
   const specialFields = getSpecialFields(obj.fields);
   const results = { pharmacies: [], providers: [], drugs: [] };
 
@@ -296,15 +296,15 @@ async function processRelatedRecords(fields, obj, toolsServiceName, contactId, c
   const promises = [];
 
   if (specialFields.pharmaciesField) {
-    promises.push(processPharmacies.call(this, specialFields.pharmaciesField, toolsServiceName, contactId, clientId));
+    promises.push(processPharmacies.call(this, specialFields.pharmaciesField, toolsServiceName, contactId));
   }
 
   if (specialFields.providersField) {
-    promises.push(processProviders.call(this, specialFields.providersField, toolsServiceName, contactId, clientId));
+    promises.push(processProviders.call(this, specialFields.providersField, toolsServiceName, contactId));
   }
 
   if (specialFields.drugsField) {
-    promises.push(processDrugs.call(this, specialFields.drugsField, toolsServiceName, contactId));
+    promises.push(processDrugs.call(this, specialFields.drugsField, contactId));
   }
 
   const promiseResults = await Promise.allSettled(promises);
@@ -367,15 +367,13 @@ function buildContactRecordObject(fieldNameMapper, fields, staticValues = {}) {
   return { ...connectureFields, ...staticValues };
 }
 
-async function processPharmacies(pharmaciesField, toolsServiceName, contactId, clientId) {
+async function processPharmacies(pharmaciesField, toolsServiceName, contactId) {
   const pharmacyIds = await processForField.call(this, pharmaciesField, contactId);
   if (pharmacyIds.length === 0) return [];
 
   const pharmacyData = await Promise.all(
     pharmacyIds.map((pharmacy) =>
-      this.getWithErrors(
-        this.getServiceUrl(toolsServiceName, `/quoting-api/Pharmacies/${pharmacy.name}?PharmacyIDType=2`),
-      ),
+      this.getWithErrors(this.getServiceUrl(toolsServiceName, `/Pharmacies/${pharmacy.name}?PharmacyIDType=2`)),
     ),
   );
 
@@ -387,7 +385,7 @@ async function processPharmacies(pharmaciesField, toolsServiceName, contactId, c
   return pharmacyData.filter(([data]) => data).map(([data]) => data);
 }
 
-async function processProviders(providersField, toolsServiceName, contactId, clientId) {
+async function processProviders(providersField, toolsServiceName, contactId) {
   const providerIds = await processForField.call(this, providersField, contactId);
   if (providerIds.length === 0) return [];
 
@@ -415,7 +413,7 @@ async function processProviders(providersField, toolsServiceName, contactId, cli
   if (!npis) return [];
 
   const [connectureResponse, error] = await this.getWithErrors(
-    this.getServiceUrl(toolsServiceName, `/quoting-api/Providers/GetByNPIs?npis=${npis}`),
+    this.getServiceUrl(toolsServiceName, `/Providers/GetByNPIs?npis=${npis}`),
   );
 
   // The proxy rejects the call with a 400 when the ClientID header's secret is empty
@@ -474,7 +472,7 @@ async function getDrugData(drugId) {
   return drugData;
 }
 
-async function processDrugs(drugsField, toolsServiceName, contactId) {
+async function processDrugs(drugsField, contactId) {
   const drugIds = await processForField.call(this, drugsField, contactId);
   if (drugIds.length === 0) return [];
 
@@ -503,14 +501,11 @@ async function processDrugs(drugsField, toolsServiceName, contactId) {
   }
 }
 
-async function getCountyCode(fields, toolsServiceName, clientId) {
+async function getCountyCode(fields, toolsServiceName) {
   if (!fields?.zipcode?.value || !fields?.county?.name) return null;
 
   try {
-    const countyResponse = await this.get(
-      this.getServiceUrl(toolsServiceName, `/quoting-api/Counties/${fields.zipcode.value}`),
-      // { headers: { ClientID: clientId } },
-    );
+    const countyResponse = await this.get(this.getServiceUrl(toolsServiceName, `/Counties/${fields.zipcode.value}`));
 
     if (!Array.isArray(countyResponse)) return null;
 
@@ -525,8 +520,8 @@ async function getCountyCode(fields, toolsServiceName, clientId) {
   }
 }
 
-async function buildProfileData(fields, toolsServiceName, clientId) {
-  const countyCode = await getCountyCode.call(this, fields, toolsServiceName, clientId);
+async function buildProfileData(fields, toolsServiceName) {
+  const countyCode = await getCountyCode.call(this, fields, toolsServiceName);
 
   const profileData = buildContactRecordObject(CONFIG.FIELD_MAPPINGS.CONTACT, fields);
 
@@ -544,10 +539,9 @@ async function buildProfileData(fields, toolsServiceName, clientId) {
 async function createSession(pluginConfig, envConfig) {
   const searchSessionPayload = { BLUserName: pluginConfig.config.npn };
 
-  const [data, error] = await this.postWithErrors(
-    this.getServiceUrl(envConfig.plan_compare_service_name, "/quoting-api/session"),
-    [searchSessionPayload],
-  );
+  const [data, error] = await this.postWithErrors(this.getServiceUrl(envConfig.plan_compare_service_name, "/session"), [
+    searchSessionPayload,
+  ]);
 
   // Secrets can't be read from the browser, so a missing one only shows up as a proxy failure:
   // 400 for an unresolved {{secret.KEY}}, 503 when the token exchange is rejected.
@@ -582,30 +576,86 @@ async function createSession(pluginConfig, envConfig) {
 }
 
 async function searchMembers(fields, sessionId, envConfig) {
-  const memberSearchResults = {};
+  const contactPhones = getContactPhones(fields);
+  const [year, month, day] = fields.birthday?.value?.split("-") ?? [];
 
-  if (fields.medicare_number?.value) {
-    try {
-      const [data, error] = await this.getWithErrors(
+  const searches = [
+    { param: "hicn", value: fields.medicare_number?.value, matchedOn: "MBI" },
+    // Last name matches are confirmed in getNameAndContactMatches
+    { param: "lastName", value: fields.last_name?.value },
+    { param: "dateOfBirth", value: year && `${month}/${day}/${year}`, matchedOn: "DOB" },
+    ...contactPhones.map((phone) => ({ param: "phone", value: phone, matchedOn: "phone" })),
+  ].filter(({ value }) => value);
+
+  // Search errors are ignored so the agent can still create a new member
+  const responses = await Promise.all(
+    searches.map(({ param, value }) =>
+      this.getWithErrors(
         this.getServiceUrl(
           envConfig.plan_compare_service_name,
-          `/quoting-api/session/${sessionId}/MemberSearch/GetMemberEnrollments?hicn=${encodeURIComponent(fields.medicare_number.value)}`,
+          `/session/${sessionId}/MemberSearch/GetMemberEnrollments?${param}=${encodeURIComponent(value)}`,
         ),
-      );
+      ),
+    ),
+  );
 
-      if (Array.isArray(data) && data.length > 0) {
-        data.forEach((member) => {
-          if (member.SSOValue && !memberSearchResults[member.SSOValue]) {
-            memberSearchResults[member.SSOValue] = member;
-          }
-        });
+  const members = {};
+  responses.forEach(([data], index) => {
+    if (!Array.isArray(data)) return;
+
+    data.forEach((member) => {
+      if (!member.SSOValue) return;
+
+      members[member.SSOValue] ??= {
+        ...member,
+        matchedOn: new Set(getNameAndContactMatches(member, fields, contactPhones)),
+      };
+      if (searches[index].matchedOn) {
+        members[member.SSOValue].matchedOn.add(searches[index].matchedOn);
       }
-    } catch (error) {
-      // Silently handle search errors, return empty results
-    }
-  }
+    });
+  });
 
-  return Object.values(memberSearchResults);
+  return Object.values(members).filter((member) => isLikelyMatch(member, fields, contactPhones));
+}
+
+function normalizeText(value) {
+  return value?.trim().toLowerCase() ?? "";
+}
+
+function getContactPhones(fields) {
+  const phones = ["mobile_phone", "home_phone", "business_phone"]
+    .map((name) => removeCountryCode(fields[name]?.value)?.replace(/\D/g, ""))
+    .filter(Boolean);
+  return [...new Set(phones)];
+}
+
+// Blank values never match
+function getNameAndContactMatches(member, fields, contactPhones) {
+  const lastName = normalizeText(member.LastName);
+  const firstName = normalizeText(member.FirstName);
+  const email = normalizeText(member.Email);
+  const matches = [];
+
+  if (lastName && lastName === normalizeText(fields.last_name?.value)) matches.push("last name");
+  // Compare the first 3 letters to allow for nicknames like Chris and Christopher
+  if (firstName && firstName.slice(0, 3) === normalizeText(fields.first_name?.value).slice(0, 3)) {
+    matches.push("first name");
+  }
+  if (email && email === normalizeText(fields.email?.value)) matches.push("email");
+  if (contactPhones.includes(member.Phone)) matches.push("phone");
+
+  return matches;
+}
+
+// Keep Medicare number matches and anyone who matches on two or more values. A last name match on its
+// own is only kept when the member's phone and email don't conflict with the contact's.
+function isLikelyMatch(member, fields, contactPhones) {
+  const { matchedOn } = member;
+  if (matchedOn.has("MBI") || matchedOn.size > 1) return true;
+
+  const hasConflict = (member.Phone && contactPhones.length > 0) || (member.Email && fields.email?.value);
+  return matchedOn.has("last name") && !hasConflict;
 }
 
 function extractSessionId(fullName) {
@@ -631,6 +681,17 @@ function sortMemberMatches(memberResults, relatedSessionNames) {
       return bIsRelated - aIsRelated; // Related members first
     }
 
+    const aHasMbi = a.matchedOn.has("MBI") ? 1 : 0;
+    const bHasMbi = b.matchedOn.has("MBI") ? 1 : 0;
+
+    if (aHasMbi !== bHasMbi) {
+      return bHasMbi - aHasMbi; // Then Medicare number matches
+    }
+
+    if (a.matchedOn.size !== b.matchedOn.size) {
+      return b.matchedOn.size - a.matchedOn.size; // Then members with the most matching values
+    }
+
     const aDate = new Date(a.ProfileDate);
     const bDate = new Date(b.ProfileDate);
     return bDate - aDate; // Most recent profile date first
@@ -640,8 +701,31 @@ function sortMemberMatches(memberResults, relatedSessionNames) {
 async function handleMemberSelection(memberMatches, relatedSessionNames, currentSsoValue) {
   if (memberMatches.length === 0) return currentSsoValue; // No members found, use the initial random SSO value
 
-  const result = await this.prompt({
+  const options = memberMatches.map((member) => {
+    const created = new Date(member.ProfileDate).toLocaleString([], {
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+
+    // Match details only matter when the member isn't linked or matched on MBI
+    let match = [...member.matchedOn].join(", ");
+    match = match.charAt(0).toUpperCase() + match.slice(1);
+    if (member.matchedOn.has("MBI")) match = "MBI";
+    if (relatedSessionNames.includes(member.SSOValue)) match = "Linked";
+
+    return { label: `${member.FirstName} ${member.LastName} - ${created} - ${match}`, value: member.SSOValue };
+  });
+
+  // Continuing overwrites the member's profile, so only preselect linked and Medicare number matches
+  const [bestMatch] = memberMatches;
+  const preselect = relatedSessionNames.includes(bestMatch.SSOValue) || bestMatch.matchedOn.has("MBI");
+
+  const result = await this.dynamicPrompt({
     title: "Select Member Record",
+    size: "medium",
     confirmButton: { label: "Continue", variant: "standard", color: "primary" },
     cancelButton: {
       label: "Create New Member",
@@ -651,21 +735,19 @@ async function handleMemberSelection(memberMatches, relatedSessionNames, current
     content: [
       {
         type: "description",
-        content: "Record(s) with the same Medicare number were found in Connecture. Please choose one to continue.",
+        key: "description",
+        content:
+          "Possible matches were found in Connecture. Each one shows when it was created and how it matched this contact.",
         widthPercent: 100,
       },
-      { type: "spacer", height: 10, widthPercent: 100 },
       {
-        type: "dropdown",
-        id: "selectedMember",
-        options: memberMatches.map((member) => ({
-          label: `${member.FirstName} ${member.LastName} ${
-            relatedSessionNames.includes(member.SSOValue) ? "(Linked to this contact) " : ""
-          }- Created ${new Date(member.ProfileDate).toLocaleDateString()}`,
-          value: member.SSOValue,
-        })),
+        type: "select",
+        key: "selectedMember",
+        options,
         widthPercent: 100,
-        defaultValue: memberMatches[0].SSOValue,
+        // The host rejects an untouched default on a required select, so set one or the other
+        required: !preselect,
+        default: preselect ? options[0] : undefined,
       },
     ],
   });
@@ -674,7 +756,10 @@ async function handleMemberSelection(memberMatches, relatedSessionNames, current
     return null; // Signal that user wants to exit completely
   }
 
-  return result.canceled ? currentSsoValue : result.values.selectedMember.value; // Use initial SSO if creating new member
+  if (result.canceled) return currentSsoValue; // Use initial SSO if creating new member
+
+  // An untouched default is left out of the values
+  return (result.values.selectedMember ?? options[0]).value;
 }
 
 async function handleSessionManagement(fields, contact, pluginConfig, envConfig, relatedSessionNames) {
@@ -807,20 +892,18 @@ async function launchConnecture(sessionData, profile, relatedData, envConfig, pl
     ...(drugs.length > 0 && { dosages: drugs }),
   };
 
-  await this.post(this.getServiceUrl(envConfig.plan_compare_service_name, "/quoting-api/session"), [
-    updateSessionPayload,
-  ]);
+  await this.post(this.getServiceUrl(envConfig.plan_compare_service_name, "/session"), [updateSessionPayload]);
 
   this.showToast("Successfully Created Connecture Session", {
     variant: "success",
   });
 
-  // Launch Connecture - via SAML when the environment has an sso_url, directly with the SSOValue otherwise
+  // Launch Connecture - via SAML when the environment has an sso_url, directly otherwise. The SSOValue
+  // has to be in the RelayState URL too, because the SAML sign-in doesn't carry it through to Connecture.
+  const memberUrl = `${envConfig.launch_url}?SSOValue=${encodeURIComponent(ssoValue)}`;
   const dest = envConfig.sso_url
-    ? `${envConfig.sso_url}?SSOValue=${encodeURIComponent(ssoValue)}&RelayState=${encodeURIComponent(
-        envConfig.launch_url,
-      )}`
-    : `${envConfig.launch_url}?SSOValue=${encodeURIComponent(ssoValue)}`;
+    ? `${envConfig.sso_url}?SSOValue=${encodeURIComponent(ssoValue)}&RelayState=${encodeURIComponent(memberUrl)}`
+    : memberUrl;
 
   this.openWindow(dest);
   this.setIndicator("none");
