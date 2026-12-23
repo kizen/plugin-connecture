@@ -580,10 +580,10 @@ async function searchMembers(fields, sessionId, envConfig) {
   const [year, month, day] = fields.birthday?.value?.split("-") ?? [];
 
   const searches = [
-    { param: "hicn", value: fields.medicare_number?.value, matchedOn: "Medicare number" },
+    { param: "hicn", value: fields.medicare_number?.value, matchedOn: "MBI" },
     // Last name matches are confirmed in getNameAndContactMatches
     { param: "lastName", value: fields.last_name?.value },
-    { param: "dateOfBirth", value: year && `${month}/${day}/${year}`, matchedOn: "date of birth" },
+    { param: "dateOfBirth", value: year && `${month}/${day}/${year}`, matchedOn: "DOB" },
     ...contactPhones.map((phone) => ({ param: "phone", value: phone, matchedOn: "phone" })),
   ].filter(({ value }) => value);
 
@@ -652,7 +652,7 @@ function getNameAndContactMatches(member, fields, contactPhones) {
 // own is only kept when the member's phone and email don't conflict with the contact's.
 function isLikelyMatch(member, fields, contactPhones) {
   const { matchedOn } = member;
-  if (matchedOn.has("Medicare number") || matchedOn.size > 1) return true;
+  if (matchedOn.has("MBI") || matchedOn.size > 1) return true;
 
   const hasConflict = (member.Phone && contactPhones.length > 0) || (member.Email && fields.email?.value);
   return matchedOn.has("last name") && !hasConflict;
@@ -681,8 +681,8 @@ function sortMemberMatches(memberResults, relatedSessionNames) {
       return bIsRelated - aIsRelated; // Related members first
     }
 
-    const aHasMbi = a.matchedOn.has("Medicare number") ? 1 : 0;
-    const bHasMbi = b.matchedOn.has("Medicare number") ? 1 : 0;
+    const aHasMbi = a.matchedOn.has("MBI") ? 1 : 0;
+    const bHasMbi = b.matchedOn.has("MBI") ? 1 : 0;
 
     if (aHasMbi !== bHasMbi) {
       return bHasMbi - aHasMbi; // Then Medicare number matches
@@ -701,16 +701,27 @@ function sortMemberMatches(memberResults, relatedSessionNames) {
 async function handleMemberSelection(memberMatches, relatedSessionNames, currentSsoValue) {
   if (memberMatches.length === 0) return currentSsoValue; // No members found, use the initial random SSO value
 
-  const options = memberMatches.map((member) => ({
-    label: `${member.FirstName} ${member.LastName} ${
-      relatedSessionNames.includes(member.SSOValue) ? "(Linked to this contact) " : ""
-    }- Matched on ${[...member.matchedOn].join(", ")} - Created ${new Date(member.ProfileDate).toLocaleDateString()}`,
-    value: member.SSOValue,
-  }));
+  const options = memberMatches.map((member) => {
+    const created = new Date(member.ProfileDate).toLocaleString([], {
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+
+    // Match details only matter when the member isn't linked or matched on MBI
+    let match = [...member.matchedOn].join(", ");
+    match = match.charAt(0).toUpperCase() + match.slice(1);
+    if (member.matchedOn.has("MBI")) match = "MBI";
+    if (relatedSessionNames.includes(member.SSOValue)) match = "Linked";
+
+    return { label: `${member.FirstName} ${member.LastName} - ${created} - ${match}`, value: member.SSOValue };
+  });
 
   // Continuing overwrites the member's profile, so only preselect linked and Medicare number matches
   const [bestMatch] = memberMatches;
-  const preselect = relatedSessionNames.includes(bestMatch.SSOValue) || bestMatch.matchedOn.has("Medicare number");
+  const preselect = relatedSessionNames.includes(bestMatch.SSOValue) || bestMatch.matchedOn.has("MBI");
 
   const result = await this.dynamicPrompt({
     title: "Select Member Record",
@@ -726,7 +737,7 @@ async function handleMemberSelection(memberMatches, relatedSessionNames, current
         type: "description",
         key: "description",
         content:
-          "Possible matches were found in Connecture. Check the name and what it matched on, then choose one to continue.",
+          "Possible matches were found in Connecture. Each one shows when it was created and how it matched this contact.",
         widthPercent: 100,
       },
       {
