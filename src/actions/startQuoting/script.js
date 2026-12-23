@@ -723,8 +723,9 @@ async function handleMemberSelection(memberMatches, relatedSessionNames, current
   const [bestMatch] = memberMatches;
   const preselect = relatedSessionNames.includes(bestMatch.SSOValue) || bestMatch.matchedOn.has("MBI");
 
-  const result = await this.prompt({
+  const result = await this.dynamicPrompt({
     title: "Select Member Record",
+    size: "medium",
     confirmButton: { label: "Continue", variant: "standard", color: "primary" },
     cancelButton: {
       label: "Create New Member",
@@ -734,17 +735,21 @@ async function handleMemberSelection(memberMatches, relatedSessionNames, current
     content: [
       {
         type: "description",
+        key: "description",
+        // dynamicPrompt has no spacer, so the blank paragraph adds the gap
         content:
-          "Possible matches were found in Connecture. Each one shows when it was created and how it matched this contact.",
+          "Possible matches were found in Connecture. Each one shows when it was created and how it matched this contact.\n\n&nbsp;",
         widthPercent: 100,
       },
-      { type: "spacer", height: 10, widthPercent: 100 },
       {
-        type: "dropdown",
-        id: "selectedMember",
+        type: "select",
+        key: "selectedMember",
+        label: "Member",
         options,
         widthPercent: 100,
-        defaultValue: preselect ? bestMatch.SSOValue : undefined,
+        // The host rejects an untouched default on a required select, so set one or the other
+        required: !preselect,
+        default: preselect ? options[0] : undefined,
       },
     ],
   });
@@ -755,12 +760,8 @@ async function handleMemberSelection(memberMatches, relatedSessionNames, current
 
   if (result.canceled) return currentSsoValue; // Use initial SSO if creating new member
 
-  if (!result.values.selectedMember) {
-    this.showToast("Please select a member or create a new one.", { variant: "failure", autohide: false });
-    return null;
-  }
-
-  return result.values.selectedMember.value;
+  // An untouched default is left out of the values
+  return (result.values.selectedMember ?? options[0]).value;
 }
 
 async function handleSessionManagement(fields, contact, pluginConfig, envConfig, relatedSessionNames) {
